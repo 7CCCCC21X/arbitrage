@@ -1,0 +1,11 @@
+# 密钥和本机运行产生的文件，不要提交
+.env
+state.json
+state.json.tmp
+logs/
+
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/

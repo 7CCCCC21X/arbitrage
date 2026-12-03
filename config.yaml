@@ -1,0 +1,74 @@
+# polytrigger 配置文件
+# 改完后先运行  python -m polytrigger check  检查一遍，再运行  python -m polytrigger run
+# 币安 API 密钥不写在这里，放在同目录的 .env 文件里（参考 .env.example）
+
+settings:
+  dry_run: true          # true = 模拟：只监控、打印"本应下什么单"，不会真实下单
+                         # false = 实盘：触发后真实下单。请先用模拟模式跑通再改
+  poll_interval: 1.0     # 每隔多少秒查一次 Polymarket 盘口
+  proxy: ""              # 代理地址，例如 http://127.0.0.1:7890 ；留空则使用系统环境变量 HTTPS_PROXY
+
+binance:
+  testnet: false         # true = 使用币安合约模拟盘（demo-fapi.binance.com，需要模拟盘自己的 API 密钥）
+
+# ============================== 规则 ==============================
+# 每条规则 = 监控哪些市场 + 什么情况算触发 + 触发后在币安下什么单
+# 想监控别的市场、做别的币，照着下面复制一条、改掉 name / markets / orders 即可（文件末尾有模板）
+
+rules:
+  - name: predict-tge              # 规则名（唯一，只能用字母、数字、- _ .）
+    enabled: true                  # false = 暂时停用这条规则
+
+    # ---- 监控哪些市场：列出的市场里任意一个满足条件，这条规则就触发 ----
+    markets:
+      - url: https://polymarket.com/zh/event/will-predictfun-launch-a-token-by
+        # 这个事件下有多个到期日的子市场，用 match 挑出要监控的（填子市场标题）
+        # 不知道标题怎么写？运行  python -m polytrigger markets <上面的链接>  查看
+        match:
+          - "December 15, 2026"
+          - "December 31, 2026"
+        outcome: "Yes"             # 监控哪个结果的概率
+
+    # ---- 什么情况算触发 ----
+    trigger:
+      direction: up                # up = 概率上涨时触发；down = 概率下跌时触发
+      points: 20                   # 涨/跌多少个点（1 点 = 1% 概率，20 即例如 28% → 48%）
+      window_seconds: 300          # 必须在多少秒之内完成这段涨幅，才算"突然"
+      confirm_seconds: 2           # 条件要持续满足多少秒才下单（过滤一闪而过的报价）；0 = 立刻下单
+      price_mode: strict           # strict  = 稳健（推荐）：上涨看买一价、下跌看卖一价，
+                                   #           必须有人真实挂单愿意按新价格成交才算数
+                                   # display = 直接用网页显示的概率，更灵敏，
+                                   #           但薄盘口被一笔小单扫过就可能误触发
+      normal_points: 10            # 防"砸盘后拉回原位"的假信号：现价还必须比最近 normal_seconds
+      normal_seconds: 3600         # 这段时间的常态价（中位数）高出这么多点。0 = 关闭这项过滤
+
+    # ---- 触发后在币安 U 本位合约下什么单（市价单，可以写多笔）----
+    orders:
+      - symbol: PREDICTUSDT        # 币安合约代码
+        side: short                # short = 做空；long = 做多
+        usdt: 100                  # 开仓名义价值（USDT），占用保证金 ≈ usdt ÷ leverage
+                                   # 也可以改用  quantity: 500  直接指定币的数量（二选一）
+        leverage: 2                # 杠杆倍数，启动时会设置到币安账户（PREDICTUSDT 盘前合约最高 5 倍）
+        # margin_type: isolated    # 可选：isolated = 逐仓，crossed = 全仓；不写则不改动账户现有设置
+
+    max_triggers: 1                # 这条规则最多触发几次。触发够了就不再监控
+                                   # 想再次启用：python -m polytrigger reset predict-tge
+    cooldown_seconds: 3600         # max_triggers 大于 1 时，两次触发之间至少间隔多少秒
+
+# ============================== 模板 ==============================
+# 再加一条规则时，把下面这段去掉开头的 "# " 后放到 rules: 下面（注意缩进与上面的规则对齐）
+#
+#  - name: my-rule
+#    markets:
+#      - url: https://polymarket.com/event/某个事件的链接
+#        match: ["子市场标题"]       # 事件只有一个市场时可以不写 match
+#        outcome: "Yes"              # 也可以是 "No" 或多选市场里的某个选项名
+#    trigger:
+#      direction: down               # 概率下跌 15 点时触发
+#      points: 15
+#      window_seconds: 600
+#    orders:
+#      - symbol: BTCUSDT
+#        side: long                  # 做多
+#        usdt: 200
+#        leverage: 3
